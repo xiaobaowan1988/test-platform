@@ -1,0 +1,9 @@
+environments:
+  staging:
+    vars:
+      base_url: http://127.0.0.1:18100
+    datasources:
+      shop_db:     {type: mysql, env: staging, dsn: "tp:tppass@tcp(127.0.0.1:3306)/shop?parseTime=true&timeout=5s"}
+      shop_cache:  {type: redis, env: staging, addr: "127.0.0.1:6379", password: "rpass"}
+      shop_search: {type: es,    env: staging, addr: "http://127.0.0.1:9200"}
+      shop_events: {type: kafka, env: staging, addr: "127.0.0.1:9092"}

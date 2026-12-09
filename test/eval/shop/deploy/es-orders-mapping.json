@@ -1,0 +1,11 @@
+{
+  "mappings": {
+    "properties": {
+      "order_id": {"type": "keyword"},
+      "uid":      {"type": "keyword"},
+      "sku_id":   {"type": "keyword"},
+      "qty":      {"type": "integer"},
+      "status":   {"type": "keyword"}
+    }
+  }
+}

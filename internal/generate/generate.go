@@ -207,12 +207,17 @@ func safeFilename(mrID, name string) string {
 	name = strings.ToLower(filepath.Base(name))
 	name = strings.TrimSuffix(strings.TrimSuffix(name, ".yaml"), ".yml")
 	name = strings.Trim(unsafeName.ReplaceAllString(name, "-"), "-.")
-	if name == "" {
-		name = "case"
-	}
 	id := strings.Trim(unsafeName.ReplaceAllString(strings.ToLower(mrID), "-"), "-.")
 	if id == "" {
 		id = "local"
+	}
+	// Models often echo the prefix themselves ("mr-101-foo"); do not double it.
+	if name == "mr-"+id {
+		name = ""
+	}
+	name = strings.Trim(strings.TrimPrefix(name, "mr-"+id+"-"), "-.")
+	if name == "" {
+		name = "case"
 	}
 	return "mr-" + id + "-" + name + ".yaml"
 }

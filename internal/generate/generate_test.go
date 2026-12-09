@@ -510,3 +510,18 @@ func TestGeneratedCaseRunsForReal(t *testing.T) {
 		t.Fatalf("%v %+v", err, rs)
 	}
 }
+
+func TestSafeFilename(t *testing.T) {
+	for in, want := range map[string]string{
+		"Order Create!.yaml":     "mr-42-order-create.yaml",
+		"mr-42-order-create.yml": "mr-42-order-create.yaml", // model echoed the prefix
+		"../../etc/passwd":       "mr-42-passwd.yaml",
+		"mr-42-":                 "mr-42-case.yaml",
+		"":                       "mr-42-case.yaml",
+		"mr-43-x.yaml":           "mr-42-mr-43-x.yaml", // another MR's prefix is just text
+	} {
+		if got := safeFilename("42", in); got != want {
+			t.Errorf("safeFilename(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
