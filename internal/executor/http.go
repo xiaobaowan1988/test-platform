@@ -51,7 +51,11 @@ func (h *HTTP) Execute(ctx context.Context, dsName string, params map[string]any
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), target, body)
+	var rdr io.Reader
+	if body != nil {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), target, rdr)
 	if err != nil {
 		return nil, fmt.Errorf("http: %w", err)
 	}
@@ -62,6 +66,10 @@ func (h *HTTP) Execute(ctx context.Context, dsName string, params map[string]any
 		for k, v := range hdrs {
 			req.Header.Set(k, fmt.Sprint(v))
 		}
+	}
+
+	if err := applyAuth(req, body, params["auth"]); err != nil {
+		return nil, err
 	}
 
 	resp, err := h.client.Do(req)
@@ -88,19 +96,19 @@ func (h *HTTP) Execute(ctx context.Context, dsName string, params map[string]any
 	}, nil
 }
 
-// encodeBody turns a YAML body into a request body: strings are sent as-is,
+// encodeBody turns a YAML body into request bytes: strings are sent as-is,
 // maps/lists as JSON.
-func encodeBody(b any) (io.Reader, string, error) {
+func encodeBody(b any) ([]byte, string, error) {
 	switch v := b.(type) {
 	case nil:
 		return nil, "", nil
 	case string:
-		return strings.NewReader(v), "", nil
+		return []byte(v), "", nil
 	default:
 		data, err := json.Marshal(v)
 		if err != nil {
 			return nil, "", fmt.Errorf("body: %w", err)
 		}
-		return bytes.NewReader(data), "application/json", nil
+		return data, "application/json", nil
 	}
 }

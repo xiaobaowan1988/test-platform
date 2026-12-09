@@ -12,21 +12,21 @@ const (
 )
 
 type StepResult struct {
-	Phase    string // setup | steps | teardown
-	Name     string
-	Status   Status
-	Attempts int
-	Duration time.Duration
-	Error    string
+	Phase    string        `json:"phase"` // setup | steps | teardown
+	Name     string        `json:"name"`
+	Status   Status        `json:"status"`
+	Attempts int           `json:"attempts"`
+	Duration time.Duration `json:"duration_ns"`
+	Error    string        `json:"error,omitempty"`
 }
 
 type CaseReport struct {
-	Name     string
-	File     string
-	Status   Status
-	Reason   string // why skipped / failure summary
-	Steps    []StepResult
-	Duration time.Duration
+	Name     string        `json:"name"`
+	File     string        `json:"file"`
+	Status   Status        `json:"status"`
+	Reason   string        `json:"reason,omitempty"` // why skipped / failure summary
+	Steps    []StepResult  `json:"steps"`
+	Duration time.Duration `json:"duration_ns"`
 }
 
 func NewCaseReport(name, file string) *CaseReport {
@@ -55,7 +55,12 @@ func (r *CaseReport) TeardownErrors() []StepResult {
 	return out
 }
 
-type Summary struct{ Total, Passed, Failed, Skipped int }
+type Summary struct {
+	Total   int `json:"total"`
+	Passed  int `json:"passed"`
+	Failed  int `json:"failed"`
+	Skipped int `json:"skipped"`
+}
 
 func Summarize(rs []*CaseReport) Summary {
 	s := Summary{Total: len(rs)}

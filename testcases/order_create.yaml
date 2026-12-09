@@ -1,5 +1,6 @@
 name: 订单创建与库存扣减测试
 env: staging
+tags: [smoke]
 timeout: 30s
 
 vars:

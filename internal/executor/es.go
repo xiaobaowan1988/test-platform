@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -48,7 +49,11 @@ func (e *ES) Execute(ctx context.Context, dsName string, params map[string]any) 
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), strings.TrimRight(ds.Addr, "/")+path, body)
+	var rdr io.Reader
+	if body != nil {
+		rdr = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, strings.ToUpper(method), strings.TrimRight(ds.Addr, "/")+path, rdr)
 	if err != nil {
 		return nil, fmt.Errorf("es: %w", err)
 	}

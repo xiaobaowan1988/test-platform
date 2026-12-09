@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -29,13 +30,14 @@ type Environment struct {
 // DataSource describes one connection target. Env must equal the environment
 // it is declared in; this label is the guard against copy/paste mistakes.
 type DataSource struct {
-	Type     string        `yaml:"type"` // mysql | redis | es | http
+	Type     string        `yaml:"type"` // mysql | redis | es | http | grpc | ws | kafka
 	Env      string        `yaml:"env"`
 	DSN      string        `yaml:"dsn"`  // mysql
-	Addr     string        `yaml:"addr"` // redis host:port, es/http base URL
+	Addr     string        `yaml:"addr"` // redis/grpc host:port, es/http/ws base URL, kafka comma-separated brokers
 	Username string        `yaml:"username"`
 	Password string        `yaml:"password"`
 	DB       int           `yaml:"db"`
+	TLS      bool          `yaml:"tls"` // grpc / kafka
 	Timeout  time.Duration `yaml:"timeout"`
 }
 
@@ -99,9 +101,11 @@ func (d *DataSource) host() (string, error) {
 			return "", fmt.Errorf("invalid dsn: %w", err)
 		}
 		hostport = c.Addr
-	case "redis":
+	case "redis", "grpc":
 		hostport = d.Addr
-	case "es", "http":
+	case "kafka":
+		hostport = strings.TrimSpace(strings.Split(d.Addr, ",")[0])
+	case "es", "http", "ws":
 		u, err := url.Parse(d.Addr)
 		if err != nil {
 			return "", fmt.Errorf("invalid addr: %w", err)

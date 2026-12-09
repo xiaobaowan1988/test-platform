@@ -1,0 +1,21 @@
+stages: [test, regression]
+
+unit:
+  stage: test
+  image: golang:1.26
+  script:
+    - go vet ./...
+    - go test -race ./...
+
+regression:
+  stage: regression
+  image: golang:1.26
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - go build -o runner ./cmd/runner
+    - ./runner run -e staging -j 8 --tags smoke --junit report.xml ./testcases/
+  artifacts:
+    when: always
+    reports:
+      junit: report.xml

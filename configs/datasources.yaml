@@ -9,6 +9,8 @@ environments:
   staging:
     vars:
       base_url: http://staging-api.internal:8080
+      open_api_key: "${OPEN_API_KEY}"
+      open_api_secret: "${OPEN_API_SECRET}"
     datasources:
       trade_db:
         type: mysql
@@ -20,6 +22,22 @@ environments:
         addr: staging-redis.internal:6379
         password: "${REDIS_PASSWORD}"
         timeout: 3s
+      order_grpc:
+        type: grpc
+        env: staging
+        addr: staging-order.internal:9090
+      open_api:
+        type: http
+        env: staging
+        addr: http://staging-open-api.internal:8081
+      main_kafka:
+        type: kafka
+        env: staging
+        addr: staging-kafka-1.internal:9092,staging-kafka-2.internal:9092
+      push_ws:
+        type: ws
+        env: staging
+        addr: ws://staging-push.internal:8082
       product_es:
         type: es
         env: staging

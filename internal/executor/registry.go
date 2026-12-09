@@ -82,3 +82,5 @@ func strParam(params map[string]any, key string) (string, bool) {
 	s, ok := params[key].(string)
 	return s, ok && s != ""
 }
+
+func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }

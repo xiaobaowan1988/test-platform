@@ -1,0 +1,56 @@
+# Examples for the Phase 2 executors. Datasources are declared in configs/datasources.yaml.
+name: 协议扩展示例（gRPC / WebSocket / Kafka / 签名）
+env: staging
+tags: [protocols]
+timeout: 30s
+vars:
+  order_no: "ORD_{{timestamp}}"
+
+steps:
+  - name: gRPC 健康检查（通过 reflection，无需 proto 文件）
+    type: grpc
+    datasource: order_grpc
+    params:
+      method: grpc.health.v1.Health/Check
+      body: { service: "" }
+      metadata: { x-trace-id: "{{uuid}}" }
+    assert:
+      - "response.status == 'SERVING'"
+
+  - name: HMAC 签名调用开放接口
+    type: http
+    datasource: open_api
+    params:
+      method: POST
+      url: "/open/v1/orders"
+      body: { order_no: "{{.order_no}}" }
+      auth:
+        type: hmac_sha256
+        secret: "{{.open_api_secret}}"
+        key: "{{.open_api_key}}"
+    assert:
+      - "status_code == 200"
+
+  - name: 订单事件进入 Kafka（异步校验）
+    type: kafka
+    datasource: main_kafka
+    params:
+      action: consume
+      topic: order-events
+      from: 1m
+      contains: "{{.order_no}}"
+      timeout: 15s
+    assert:
+      - "count == 1"
+      - "messages[0].value.event == 'ORDER_CREATED'"
+
+  - name: WebSocket 推送
+    type: ws
+    datasource: push_ws
+    params:
+      url: "/ws/orders"
+      send: [{ subscribe: "{{.order_no}}" }]
+      receive: 1
+      timeout: 10s
+    assert:
+      - "last.status == 'CREATED'"

@@ -1,0 +1,31 @@
+# Pre-merge regression against the staging environment.
+# Needs repository secrets: TRADE_DB_USER, TRADE_DB_PASSWORD, REDIS_PASSWORD, ES_USER, ES_PASSWORD
+# and a runner that can reach the staging network (self-hosted or VPN).
+name: regression
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  regression:
+    runs-on: ubuntu-latest   # switch to a self-hosted runner inside the staging network
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o runner ./cmd/runner
+      - name: Run smoke cases
+        env:
+          TRADE_DB_USER: ${{ secrets.TRADE_DB_USER }}
+          TRADE_DB_PASSWORD: ${{ secrets.TRADE_DB_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          ES_USER: ${{ secrets.ES_USER }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+        run: ./runner run -e staging -j 8 --tags smoke --junit report.xml --html report.html ./testcases/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            report.xml
+            report.html
