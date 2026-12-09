@@ -10,31 +10,26 @@ import (
 	"test-platform/internal/dsl"
 )
 
-const toolName = "emit_testcases"
-
-func toolDef() Tool {
-	return Tool{
-		Name:        toolName,
-		Description: "Return the generated test cases. Each case is one complete YAML document in the test-platform DSL.",
-		InputSchema: map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"cases": map[string]any{
-					"type": "array",
-					"items": map[string]any{
-						"type": "object",
-						"properties": map[string]any{
-							"filename":  map[string]any{"type": "string", "description": "short kebab-case file name, e.g. order-cancel-refund.yaml"},
-							"rationale": map[string]any{"type": "string", "description": "one or two sentences: which change this case covers"},
-							"yaml":      map[string]any{"type": "string", "description": "the full YAML document"},
-						},
-						"required": []string{"filename", "yaml"},
+// resultSchema is the JSON Schema the CLI validates the answer against.
+func resultSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"cases": map[string]any{
+				"type": "array",
+				"items": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"filename":  map[string]any{"type": "string", "description": "short kebab-case file name, e.g. order-cancel-refund.yaml"},
+						"rationale": map[string]any{"type": "string", "description": "one or two sentences: which change this case covers"},
+						"yaml":      map[string]any{"type": "string", "description": "the full YAML document of one test case"},
 					},
+					"required": []string{"filename", "yaml"},
 				},
-				"skipped_reason": map[string]any{"type": "string", "description": "when cases is empty: why the change needs no black-box test"},
 			},
-			"required": []string{"cases"},
+			"skipped_reason": map[string]any{"type": "string", "description": "when cases is empty: why the change needs no black-box test"},
 		},
+		"required": []string{"cases"},
 	}
 }
 
@@ -55,6 +50,7 @@ A step: {name, type, datasource, params, extract, assert, retry}. assert and ret
 
 Templates: {{.var}} reads a case var, an earlier step's extract, or an allowed environment var; {{uuid}} and {{timestamp}} are unique values. No other template syntax is allowed.
 extract: {var: "<expr>"} evaluates an expression against the step result and stores it. assert: ["<bool expr>", ...] (expr-lang syntax: ==, !=, &&, ||, len(x), x[0].field, "a" in list, etc.).
+IMPORTANT: extract and assert are plain expressions, NOT templates. Never put {{ }} in them. Case vars and extracted vars are available there as plain identifiers: write  body.data.uid == uid  and NOT  body.data.uid == '{{.uid}}'. The result fields (status_code, body, rows, ...) are also plain identifiers.
 retry: {max_attempts: 10, interval: 500ms} re-runs the step until its asserts pass; USE IT for asynchronous effects (message consumers, cache sync, search indexing) instead of sleeping.
 
 Step types, params, and the result fields available to extract/assert:
@@ -72,7 +68,7 @@ Step types, params, and the result fields available to extract/assert:
 3. Every case must be self-contained and repeatable: unique ids via {{uuid}}/{{timestamp}}, and teardown that removes everything it created (reference extracted ids, e.g. {{.order_id}}, and keys/documents/rows by their unique values).
 4. Prefer a few focused cases (happy path, plus one or two important edge or error cases) over many shallow ones. Each assertion should check something specific, not just "status_code == 200".
 5. If the diff is docs, refactors, formatting, build files or purely internal changes with no observable behaviour, return an empty cases list and a skipped_reason.
-Call the emit_testcases tool exactly once.`
+Answer with the structured result only (no tools are available, do not try to inspect files or run commands).`
 
 // buildUser renders the first user message.
 func buildUser(mr *MR, env *envView, diff, diffNote string, examples []string, maxCases int) string {

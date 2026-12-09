@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -24,6 +26,9 @@ type genFlags struct {
 	maxCases, maxDiffKB, jobs              int
 	dryRun, run, strict                    bool
 	junit, jsonOut, htmlOut                string
+	claudeBin                              string
+	claudeTimeout                          time.Duration
+	passEnv                                []string
 }
 
 func generateCmd() *cobra.Command {
@@ -31,23 +36,30 @@ func generateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "generate",
 		Short: "Generate test cases from a merge request / pull request diff using an LLM",
-		Long: `Collects the MR diff, asks Claude for test cases in the platform DSL, and keeps only
-cases that pass the validator (known datasources only, no unknown hosts or secret
-variables, no destructive SQL/Redis/ES, teardown present). Needs ANTHROPIC_API_KEY.
+		Long: `Collects the MR diff and asks the local Claude Code CLI (` + "`claude -p`" + `, using your own
+login; no API key or HTTP API is used by this program) for test cases in the platform
+DSL. Only cases that pass the validator are kept: known datasources only, no unknown
+hosts or secret variables, no destructive SQL/Redis/ES, teardown present.
 
-Diff source (first match wins): --gitlab-mr URL (GITLAB_TOKEN), --github-pr URL
-(GITHUB_TOKEN), --diff-file, --git-range (e.g. origin/main...HEAD). Inside GitLab MR
-pipelines and GitHub pull_request workflows the range, id, title and description are
-detected automatically.
+Diff source (first match wins): --gitlab-mr URL / --github-pr URL (optional; read the MR
+through the GitLab/GitHub REST API with GITLAB_TOKEN / GITHUB_TOKEN), --diff-file,
+--git-range (e.g. origin/main...HEAD). With none of them the range is detected from a
+GitLab MR pipeline / GitHub pull_request workflow, else it is your current branch
+against origin/main (or origin/master, main, master).
 
-NOTE: the diff, MR title and description are sent to the Anthropic API.`,
+The claude process runs in an empty temp directory with ALL tools disabled and only an
+allowlist of environment variables, because the diff is untrusted input.
+NOTE: the diff, MR title and description are sent to Claude by the CLI.`,
 		RunE: func(cmd *cobra.Command, args []string) error { return runGenerate(cmd.Context(), &f) },
 	}
 	fl := cmd.Flags()
 	fl.StringVarP(&f.env, "env", "e", "", "target environment (required)")
 	fl.StringVarP(&f.cfgPath, "config", "c", "configs/datasources.yaml", "datasource config file")
 	fl.StringVar(&f.out, "out", "testcases/generated", "directory for generated cases")
-	fl.StringVar(&f.model, "model", "", "model id (default $TP_LLM_MODEL or claude-sonnet-5-5)")
+	fl.StringVar(&f.model, "model", "", "model passed to claude --model (default: the CLI's default)")
+	fl.StringVar(&f.claudeBin, "claude-bin", "", "path of the claude executable (default $TP_CLAUDE_BIN or \"claude\" from PATH)")
+	fl.DurationVar(&f.claudeTimeout, "claude-timeout", 5*time.Minute, "time limit for each claude call")
+	fl.StringSliceVar(&f.passEnv, "pass-env", nil, "extra environment variable NAMES to pass to claude (auth/proxy), besides the built-in allowlist")
 	fl.StringVar(&f.gitlabMR, "gitlab-mr", "", "GitLab merge request URL")
 	fl.StringVar(&f.githubPR, "github-pr", "", "GitHub pull request URL")
 	fl.StringVar(&f.diffFile, "diff-file", "", "read a unified diff from this file")
@@ -73,9 +85,9 @@ func runGenerate(parent context.Context, f *genFlags) error {
 	ctx, stop := signal.NotifyContext(parent, os.Interrupt)
 	defer stop()
 
-	key := os.Getenv("ANTHROPIC_API_KEY")
-	if key == "" {
-		return fmt.Errorf("ANTHROPIC_API_KEY is not set")
+	bin := firstNonEmpty(f.claudeBin, os.Getenv("TP_CLAUDE_BIN"), "claude")
+	if _, err := exec.LookPath(bin); err != nil {
+		return fmt.Errorf("claude CLI %q not found: install Claude Code and log in (or set --claude-bin / TP_CLAUDE_BIN): %w", bin, err)
 	}
 	env, err := config.Load(f.cfgPath, f.env)
 	if err != nil {
@@ -85,13 +97,12 @@ func runGenerate(parent context.Context, f *genFlags) error {
 	if err != nil {
 		return err
 	}
-	model := firstNonEmpty(f.model, os.Getenv("TP_LLM_MODEL"), "claude-sonnet-5-5")
-	fmt.Fprintf(os.Stderr, "generating test cases for MR %s (%d bytes of diff) with %s...\n", mr.ID, len(mr.Diff), model)
+	fmt.Fprintf(os.Stderr, "generating test cases for MR %s (%d bytes of diff) with the claude CLI...\n", mr.ID, len(mr.Diff))
 
 	res, err := generate.Run(ctx, generate.Options{
-		Env: env, MR: mr, Model: model, MaxCases: f.maxCases, MaxDiffBytes: f.maxDiffKB * 1024,
+		Env: env, MR: mr, MaxCases: f.maxCases, MaxDiffBytes: f.maxDiffKB * 1024,
 		Examples: generate.LoadExamples(f.examples, 2),
-		Client:   &generate.HTTPClient{BaseURL: os.Getenv("ANTHROPIC_BASE_URL"), APIKey: key},
+		Backend:  &generate.CLI{Bin: bin, Model: f.model, Timeout: f.claudeTimeout, PassEnv: f.passEnv},
 	})
 	if err != nil {
 		return err
@@ -223,7 +234,10 @@ func collectMR(ctx context.Context, f *genFlags) (*generate.MR, error) {
 			rng = ci.rng
 		}
 		if rng == "" {
-			return nil, fmt.Errorf("no diff source: use --gitlab-mr, --github-pr, --diff-file or --git-range (none detected from CI)")
+			rng = defaultRange(ctx)
+		}
+		if rng == "" {
+			return nil, fmt.Errorf("no diff source: use --git-range, --diff-file, --gitlab-mr or --github-pr (no origin/main, origin/master, main or master to compare against)")
 		}
 		d, err := generate.FromGitRange(ctx, ".", rng)
 		if err != nil {
@@ -244,6 +258,16 @@ func collectMR(ctx context.Context, f *genFlags) (*generate.MR, error) {
 		mr.ID = "local"
 	}
 	return mr, nil
+}
+
+// defaultRange compares the current branch with the first existing mainline ref.
+func defaultRange(ctx context.Context) string {
+	for _, ref := range []string{"origin/main", "origin/master", "main", "master"} {
+		if exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--quiet", ref+"^{commit}").Run() == nil {
+			return ref + "...HEAD"
+		}
+	}
+	return ""
 }
 
 type ciInfo struct{ rng, id, title, description string }

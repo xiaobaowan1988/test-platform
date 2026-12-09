@@ -1,7 +1,8 @@
-# Generate test cases from a pull request with Claude and run them against staging.
-# Advisory by default (continue-on-error). Needs secrets: ANTHROPIC_API_KEY plus the
-# datasource secrets used in configs/datasources.yaml. Needs network access to staging
-# (self-hosted runner / VPN).
+# Generate test cases from a pull request with the Claude Code CLI and run them against
+# staging. Advisory by default (continue-on-error). Needs secrets: CLAUDE_CODE_OAUTH_TOKEN
+# (create with `claude setup-token`; any auth your claude CLI supports and that is passed
+# through works) plus the datasource secrets used in configs/datasources.yaml. Needs
+# network access to staging (self-hosted runner / VPN).
 #
 # SECURITY: the PR diff steers an LLM, and generated cases run with staging access.
 # `runner generate` rejects cases that call other hosts, read secret variables or run
@@ -22,9 +23,10 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build -o runner ./cmd/runner
+      - run: npm install -g @anthropic-ai/claude-code
       - name: Generate and run
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           TRADE_DB_USER: ${{ secrets.TRADE_DB_USER }}
           TRADE_DB_PASSWORD: ${{ secrets.TRADE_DB_PASSWORD }}
           REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}

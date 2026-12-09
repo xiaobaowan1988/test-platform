@@ -97,11 +97,20 @@ func (p *Policy) Check(tc *dsl.TestCase) []string {
 			}
 			p.checkParams(where, s, defined, &errs)
 			for _, a := range s.Assert {
+				if strings.Contains(a, "{{") {
+					add("%s: assert %q must not use {{ }} (assertions are expressions, not templates): reference variables by name, e.g. body.data.uid == uid", where, a)
+					continue
+				}
 				if _, err := expr.Compile(a, expr.AsBool()); err != nil {
 					add("%s: bad assert %q: %v", where, a, err)
 				}
 			}
 			for k, e := range s.Extract {
+				if strings.Contains(e, "{{") {
+					add("%s: extract %s=%q must not use {{ }}: it is an expression over the step result", where, k, e)
+					defined[k] = true
+					continue
+				}
 				if _, err := expr.Compile(e); err != nil {
 					add("%s: bad extract %s=%q: %v", where, k, e, err)
 				}

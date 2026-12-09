@@ -20,8 +20,8 @@ regression:
     reports:
       junit: report.xml
 
-# Generate test cases from the MR diff with Claude and run them (advisory).
-# Needs CI variables: ANTHROPIC_API_KEY + datasource secrets. Use a runner that can
+# Generate test cases from the MR diff with the Claude Code CLI and run them (advisory).
+# Needs CI variables: CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) + datasource secrets. Use a runner that can
 # reach staging. Cases are validated (no foreign hosts / secrets / destructive ops).
 generate-tests:
   stage: generate
@@ -31,6 +31,9 @@ generate-tests:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   variables:
     GIT_DEPTH: "0"
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq nodejs npm
+    - npm install -g @anthropic-ai/claude-code
   script:
     - go build -o runner ./cmd/runner
     - ./runner generate -e staging --run -j 4 --junit report.xml

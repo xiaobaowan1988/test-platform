@@ -21,8 +21,7 @@ import (
 type Options struct {
 	Env          *config.Environment
 	MR           *MR
-	Client       Client
-	Model        string
+	Backend      Backend
 	Examples     []string
 	MaxCases     int // default 5
 	MaxDiffBytes int // default 60000
@@ -82,40 +81,31 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 	}
 
 	res := &Result{Note: note}
-	msgs := []Message{{Role: "user", Content: []Block{{Type: "text", Text: buildUser(o.MR, view, diff, note, o.Examples, o.MaxCases)}}}}
+	base := buildUser(o.MR, view, diff, note, o.Examples, o.MaxCases)
+	user := base
 	accepted := map[string]Case{}
 	var order []string
 
 	for attempt := 1; attempt <= o.MaxAttempts; attempt++ {
 		res.Attempts = attempt
-		resp, err := o.Client.Messages(ctx, &Request{
-			Model: o.Model, MaxTokens: 16000, System: systemPrompt, Messages: msgs,
-			Tools: []Tool{toolDef()}, ToolChoice: map[string]any{"type": "tool", "name": toolName},
-		})
+		raw, err := o.Backend.Complete(ctx, systemPrompt, user)
 		if err != nil {
 			return nil, err
 		}
-		var use *Block
-		for i := range resp.Content {
-			if resp.Content[i].Type == "tool_use" && resp.Content[i].Name == toolName {
-				use = &resp.Content[i]
-			}
-		}
-		if use == nil {
-			return nil, fmt.Errorf("model did not call %s (stop_reason=%s)", toolName, resp.StopReason)
-		}
 		var em emitted
-		if err := json.Unmarshal(use.Input, &em); err != nil {
-			return nil, fmt.Errorf("model returned malformed tool input: %w", err)
+		if err := json.Unmarshal(raw, &em); err != nil {
+			return nil, fmt.Errorf("model returned malformed result: %w", err)
 		}
 		res.SkippedReason = em.SkippedReason
 
 		var rejected []Rejected
+		var sent []string // this attempt's rejected sources, echoed back for repair
 		for _, c := range em.Cases {
 			name := safeFilename(o.MR.ID, c.Filename)
 			tc, errs := checkOne(pol, c.YAML)
 			if len(errs) > 0 {
 				rejected = append(rejected, Rejected{Filename: name, Errors: errs})
+				sent = append(sent, fmt.Sprintf("### %s\n```yaml\n%s\n```", name, strings.TrimSpace(c.YAML)))
 				continue
 			}
 			out, err := render(tc, o.MR, o.Env.Name)
@@ -132,21 +122,26 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 		if len(rejected) == 0 || attempt == o.MaxAttempts {
 			break
 		}
-		// Feed errors back as a tool_result so the model can fix them.
+		// Stateless repair: the next prompt carries the rejected cases and why.
 		var fb strings.Builder
-		fb.WriteString("These cases were REJECTED by the validator; fix them and call emit_testcases again with ONLY the corrected cases (same filenames):\n")
-		for _, r := range rejected {
-			fmt.Fprintf(&fb, "\n%s:\n", r.Filename)
-			for _, e := range r.Errors {
-				fmt.Fprintf(&fb, "  - %s\n", e)
+		fb.WriteString(base)
+		fb.WriteString("\n## Your previous answer was partly REJECTED by the validator\n")
+		fb.WriteString("Return corrected versions of ONLY the rejected cases, with the same filenames.\n\n")
+		for i, r := range rejected {
+			if i < len(sent) {
+				fmt.Fprintf(&fb, "%s\nErrors:\n", sent[i])
+			} else {
+				fmt.Fprintf(&fb, "### %s\nErrors:\n", r.Filename)
 			}
+			for _, e := range r.Errors {
+				fmt.Fprintf(&fb, "- %s\n", e)
+			}
+			fb.WriteString("\n")
 		}
 		if len(accepted) > 0 {
-			fmt.Fprintf(&fb, "\nAlready accepted (do not resend): %s\n", strings.Join(order, ", "))
+			fmt.Fprintf(&fb, "Already accepted (do not resend): %s\n", strings.Join(order, ", "))
 		}
-		msgs = append(msgs,
-			Message{Role: "assistant", Content: resp.Content},
-			Message{Role: "user", Content: []Block{{Type: "tool_result", ToolUseID: use.ID, Content: fb.String(), IsError: true}}})
+		user = fb.String()
 	}
 
 	for _, n := range order {

@@ -49,28 +49,37 @@ go build -o runner ./cmd/runner
 
 `.github/workflows/ci.yml`（单测 + DSL 校验）、`regression.yml`（合并前回归，示例）、`.gitlab-ci.yml`。
 
-## 根据 Merge Request 自动生成用例
+## 根据 Merge Request 自动生成用例（通过 Claude Code CLI）
+
+本程序**不调用任何 HTTP API**：生成用例时在子进程里运行本机的 `claude -p`（Claude Code CLI，使用你自己的登录/授权）。
 
 ```bash
-export ANTHROPIC_API_KEY=...            # 仅从环境变量读取
-./runner generate -e staging --gitlab-mr https://gitlab.example.com/g/p/-/merge_requests/12   # 需要 GITLAB_TOKEN
-./runner generate -e staging --github-pr https://github.com/o/r/pull/34                       # 需要 GITHUB_TOKEN
-./runner generate -e staging --git-range origin/main...HEAD --run -j 4   # 本地 diff，生成后立刻执行
-./runner generate -e staging --diff-file change.diff --dry-run           # 只打印不落盘
+# 在特性分支上：自动对比 origin/main（或 origin/master、main、master），生成后立即执行
+./runner generate -e staging --run -j 4
+
+./runner generate -e staging --git-range origin/main...HEAD --dry-run   # 只打印，不落盘
+./runner generate -e staging --diff-file change.diff                      # 任意 unified diff
+# 可选：直接读 MR（走 GitLab/GitHub REST，需 GITLAB_TOKEN / GITHUB_TOKEN）
+./runner generate -e staging --gitlab-mr https://gitlab.example.com/g/p/-/merge_requests/12
+./runner generate -e staging --github-pr https://github.com/o/r/pull/34
 ```
 
 GitLab MR 流水线 / GitHub `pull_request` 工作流里会自动识别 diff 范围、MR 编号、标题和描述（见 `.gitlab-ci.yml` 的 `generate-tests`、`.github/workflows/generate-tests.yml`）。
 生成结果写到 `testcases/generated/mr-<id>-*.yaml`，带 `generated` 和 `mr-<id>` 标签，文件头标明来源，建议人工评审后再合入。
+可用 `--claude-bin` / `TP_CLAUDE_BIN` 指定可执行文件，`--model` 选择模型，`--claude-timeout` 限时。
 
-流程：收集 diff（忽略 lockfile / 二进制 / vendor，超长按预算截断）→ Claude 通过工具调用返回 YAML → **确定性校验** → 不通过则把错误回喂模型修复（最多 3 轮）→ 通过的才落盘。
+流程：收集 diff（忽略 lockfile / 二进制 / vendor，超长按预算截断）→ `claude -p` 按 JSON Schema 返回 YAML → **确定性校验** → 不通过则把“上一版用例 + 错误”拼进新提示让模型修复（最多 3 轮，无状态）→ 通过的才落盘。
 
-**安全**：MR 的 diff、标题、描述都是不可信输入，可能诱导模型生成恶意用例，所以不依赖提示词，而是由校验器强制：
-- 只能用环境里已配置的 datasource（且类型匹配）；模型看不到地址、DSN、密码。
-- http/ws 的 URL 只能是 `{{.base_url}}` 前缀，或环境已配置的主机；不能访问任何其他主机。
-- 模板里只能引用用例自己的变量、前面步骤 extract 的变量和 `generate_allowed_vars`（默认只有 `base_url`），读不到密钥；不允许其他模板函数。
-- SQL / Redis / ES 复用与运行时相同的危险操作拦截；有 setup 必须有 teardown；步骤数有上限。
+**安全**：MR 的 diff、标题、描述都是不可信输入，可能诱导模型生成恶意用例。因此两层防护：
 
-注意：diff 与 MR 描述会发送到 Anthropic API。`ANTHROPIC_BASE_URL` 可指向网关，`--model` / `TP_LLM_MODEL` 选择模型。
+1. `claude` 子进程被加固：所有内置工具被禁用（`--tools ""`，它只能回答，不能读文件或执行命令），在空的临时目录中运行，不加载 MCP/技能/项目设置，不落会话；环境变量只透传白名单（`PATH`/`HOME`/代理/`ANTHROPIC_*`/`CLAUDE_*`/`AWS_*` 等），数据源密码不会传给它。如认证需要其他变量，用 `--pass-env NAME`。
+2. 不依赖提示词，由校验器强制：
+   - 只能用环境里已配置且类型匹配的 datasource；模型看不到地址、DSN、密码。
+   - http/ws 的 URL 只能是 `{{.base_url}}` 前缀或环境已配置的主机，不能访问其他主机。
+   - 模板里只能引用用例自己的变量、前面步骤 extract 的变量和 `generate_allowed_vars`（默认只有 `base_url`），读不到密钥；不允许其他模板函数；`assert`/`extract` 是表达式，不允许出现 `{{ }}`。
+   - SQL / Redis / ES 复用与运行时相同的危险操作拦截；有 setup 必须有 teardown；步骤数有上限。
+
+注意：diff 与 MR 描述会由 CLI 发送给 Claude。CI 中需要先安装并授权 `claude`（工作流里给出了示例，令牌用 `claude setup-token` 生成）。
 
 ## 集成测试（真实中间件）
 
