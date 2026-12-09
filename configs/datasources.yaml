@@ -1,0 +1,28 @@
+# Environment and data source configuration.
+# ${VAR} references are expanded from the process environment (keep secrets out of git).
+# Every datasource must carry env: <same environment name>; the runner refuses
+# to connect otherwise, and refuses literal IPs inside deny_cidrs.
+deny_cidrs:
+  - 10.100.0.0/16   # example: production network
+
+environments:
+  staging:
+    vars:
+      base_url: http://staging-api.internal:8080
+    datasources:
+      trade_db:
+        type: mysql
+        env: staging
+        dsn: "${TRADE_DB_USER}:${TRADE_DB_PASSWORD}@tcp(staging-mysql.internal:3306)/trade?parseTime=true&timeout=5s"
+      main_redis:
+        type: redis
+        env: staging
+        addr: staging-redis.internal:6379
+        password: "${REDIS_PASSWORD}"
+        timeout: 3s
+      product_es:
+        type: es
+        env: staging
+        addr: http://staging-es.internal:9200
+        username: "${ES_USER}"
+        password: "${ES_PASSWORD}"

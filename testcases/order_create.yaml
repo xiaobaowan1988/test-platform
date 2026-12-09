@@ -1,0 +1,87 @@
+name: 订单创建与库存扣减测试
+env: staging
+timeout: 30s
+
+vars:
+  test_uid: "test_user_{{uuid}}"
+  sku_id: "SKU_{{timestamp}}"
+
+setup:
+  - name: 插入测试用户
+    type: mysql
+    datasource: trade_db
+    params:
+      sql: "INSERT INTO users (uid, balance) VALUES ('{{.test_uid}}', 1000)"
+    extract:
+      db_user_id: "last_insert_id"
+
+  - name: 预设商品库存缓存
+    type: redis
+    datasource: main_redis
+    params:
+      commands:
+        - "SET stock:{{.sku_id}} 10 EX 300"
+
+  - name: 写入 ES 商品文档（强制 refresh 避免检索延迟）
+    type: es
+    datasource: product_es
+    params:
+      method: PUT
+      path: "/products/_doc/{{.sku_id}}?refresh=true"
+      body:
+        sku_id: "{{.sku_id}}"
+        status: "ON_SALE"
+
+steps:
+  - name: 发起下单请求
+    type: http
+    params:
+      method: POST
+      url: "{{.base_url}}/api/v1/orders"
+      headers:
+        Content-Type: "application/json"
+      body:
+        uid: "{{.test_uid}}"
+        sku_id: "{{.sku_id}}"
+        qty: 1
+    extract:
+      order_id: "body.data.order_id"
+    assert:
+      - "status_code == 200"
+      - "body.code == 0"
+
+  - name: 轮询校验数据库落库状态
+    type: mysql
+    datasource: trade_db
+    retry:
+      max_attempts: 5
+      interval: 500ms
+    params:
+      sql: "SELECT status FROM orders WHERE order_id = '{{.order_id}}'"
+    assert:
+      - "len(rows) == 1"
+      - "rows[0].status == 'PAID'"
+
+teardown:
+  - name: 清理测试订单与用户
+    type: mysql
+    datasource: trade_db
+    params:
+      sql: |
+        DELETE FROM orders WHERE order_id = '{{.order_id}}';
+        DELETE FROM users WHERE id = {{.db_user_id}};
+
+  - name: 清理 Redis 测试键
+    type: redis
+    datasource: main_redis
+    params:
+      commands:
+        - "DEL stock:{{.sku_id}}"
+
+  - name: 清理 ES 测试文档
+    type: es
+    datasource: product_es
+    params:
+      method: DELETE
+      path: "/products/_doc/{{.sku_id}}"
+      ignore_status: [404]
