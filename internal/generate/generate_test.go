@@ -28,6 +28,7 @@ func testEnv() *config.Environment {
 			"main_redis": {Type: "redis", Env: "staging", Addr: "staging-redis.internal:6379", Password: "REDIS-PWD"},
 			"product_es": {Type: "es", Env: "staging", Addr: "http://staging-es.internal:9200"},
 			"open_api":   {Type: "http", Env: "staging", Addr: "http://open.test:8081"},
+			"events":     {Type: "kafka", Env: "staging", Addr: "staging-kafka.internal:9092"},
 		},
 	}
 }
@@ -294,6 +295,7 @@ func TestPolicyAcceptsLegitimateCases(t *testing.T) {
 		"signed":  "name: s\nsteps:\n  - name: s\n    type: http\n    datasource: open_api\n    params: {url: \"/open/v1/x\", auth: {type: hmac_sha256, secret: \"{{.open_api_secret}}\"}}\n",
 		"literal": "name: l\nsteps:\n  - name: s\n    type: http\n    params: {url: \"http://api.test:8080/ping\"}\n",
 		"es":      "name: e\nvars: {id: \"x{{uuid}}\"}\nsetup:\n  - name: p\n    type: es\n    datasource: product_es\n    params: {method: PUT, path: \"/p/_doc/{{.id}}?refresh=true\", body: {a: 1}}\nsteps:\n  - name: g\n    type: es\n    datasource: product_es\n    params: {method: GET, path: \"/p/_doc/{{.id}}\"}\n    assert: [\"body._source.a == 1\"]\nteardown:\n  - name: d\n    type: es\n    datasource: product_es\n    params: {method: DELETE, path: \"/p/_doc/{{.id}}\", ignore_status: [404]}\n",
+		"kafka":   "name: k\nvars: {id: \"x{{uuid}}\"}\nsteps:\n  - name: c\n    type: kafka\n    datasource: events\n    params: {action: consume, topic: t, contains: \"{{.id}}\"}\n    assert: [\"len(messages) == 1\"]\n",
 		"sql":     "name: q\nsetup:\n  - name: i\n    type: mysql\n    datasource: trade_db\n    params: {sql: \"INSERT INTO users (uid) VALUES ('{{uuid}}')\"}\n    extract: {uid_id: last_insert_id}\nsteps:\n  - name: s\n    type: mysql\n    datasource: trade_db\n    params: {sql: \"SELECT * FROM users WHERE id = {{.uid_id}}\"}\n    assert: [\"len(rows) == 1\"]\nteardown:\n  - name: d\n    type: mysql\n    datasource: trade_db\n    params: {sql: \"DELETE FROM users WHERE id = {{.uid_id}}\"}\n",
 	} {
 		tc, err := dsl.Parse([]byte(y))
@@ -316,6 +318,7 @@ func TestPolicyRejectsOtherProblems(t *testing.T) {
 		"relative no ds":      {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"/y\"}\n", "needs a http datasource"},
 		"template in assert":  {"name: a\nvars: {u: \"x\"}\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    assert: [\"body.uid == '{{.u}}'\"]\n", "must not use {{ }}"},
 		"template in extract": {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    extract: {x: \"{{.base_url}}\"}\n", "extract x"},
+		"kafka unfiltered":    {"name: a\nsteps:\n  - name: s\n    type: kafka\n    datasource: events\n    params: {action: consume, topic: t, contains: ORDER_CANCELLED}\n", "kafka consume must filter"},
 		"unbalanced template": {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y{{\"}\n", "unbalanced"},
 	} {
 		tc, err := dsl.Parse([]byte(c.y))

@@ -64,6 +64,9 @@ def start(binary):
         if sh("pgrep -f /tmp/tp-eval/shop-run").returncode != 0:
             break
         time.sleep(0.1)
+    if sh("curl -s -o /dev/null localhost:18100/api/v1/orders/x").returncode == 0:
+        sys.exit("port 18100 is held by another process (not started by this harness); "
+                 "stop it first, otherwise mutants would silently be tested against that service")
     _started += 1
     path = f"{WORK}/shop-run-{_started}"
     shutil.copy(binary, path)

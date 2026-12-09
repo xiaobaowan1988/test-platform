@@ -206,6 +206,12 @@ func (p *Policy) checkParams(where string, s dsl.Step, defined map[string]bool, 
 		}
 	case "http", "ws":
 		p.checkURL(where, s, str("url"), errs)
+	case "kafka":
+		// A topic is shared: consuming "the next ORDER_X message" returns some other
+		// run's event. The consume must be narrowed by a value unique to this run.
+		if str("action") == "consume" && !strings.Contains(str("contains")+str("key"), "{{.") {
+			add("kafka consume must filter by a per-run value, e.g. contains: '{{.order_id}}' (or key), otherwise it returns other runs' messages")
+		}
 	}
 }
 
