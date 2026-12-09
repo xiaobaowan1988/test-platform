@@ -14,13 +14,13 @@ import (
 // TestCase is one YAML file.
 type TestCase struct {
 	Name     string            `yaml:"name"`
-	Env      string            `yaml:"env"`
-	Tags     []string          `yaml:"tags"`
-	Timeout  time.Duration     `yaml:"timeout"`
-	Vars     map[string]string `yaml:"vars"`
-	Setup    []Step            `yaml:"setup"`
+	Env      string            `yaml:"env,omitempty"`
+	Tags     []string          `yaml:"tags,omitempty"`
+	Timeout  time.Duration     `yaml:"timeout,omitempty"`
+	Vars     map[string]string `yaml:"vars,omitempty"`
+	Setup    []Step            `yaml:"setup,omitempty"`
 	Steps    []Step            `yaml:"steps"`
-	Teardown []Step            `yaml:"teardown"`
+	Teardown []Step            `yaml:"teardown,omitempty"`
 
 	File string `yaml:"-"`
 }
@@ -29,11 +29,11 @@ type TestCase struct {
 type Step struct {
 	Name       string            `yaml:"name"`
 	Type       string            `yaml:"type"`
-	Datasource string            `yaml:"datasource"`
-	Params     map[string]any    `yaml:"params"`
-	Extract    map[string]string `yaml:"extract"`
-	Assert     []string          `yaml:"assert"`
-	Retry      *Retry            `yaml:"retry"`
+	Datasource string            `yaml:"datasource,omitempty"`
+	Params     map[string]any    `yaml:"params,omitempty"`
+	Extract    map[string]string `yaml:"extract,omitempty"`
+	Assert     []string          `yaml:"assert,omitempty"`
+	Retry      *Retry            `yaml:"retry,omitempty"`
 }
 
 // Retry polls a step until it (including its assertions) succeeds.
@@ -49,18 +49,27 @@ func Load(path string) (*TestCase, error) {
 	if err != nil {
 		return nil, err
 	}
+	tc, err := Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	tc.File = path
+	return tc, nil
+}
+
+// Parse decodes and validates one test case document.
+func Parse(data []byte) (*TestCase, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	var tc TestCase
 	if err := dec.Decode(&tc); err != nil {
 		if err == io.EOF {
-			return nil, fmt.Errorf("%s: empty file", path)
+			return nil, fmt.Errorf("empty document")
 		}
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
-	tc.File = path
 	if err := tc.Validate(); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, err
 	}
 	return &tc, nil
 }

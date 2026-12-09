@@ -1,4 +1,4 @@
-stages: [test, regression]
+stages: [test, regression, generate]
 
 unit:
   stage: test
@@ -17,5 +17,26 @@ regression:
     - ./runner run -e staging -j 8 --tags smoke --junit report.xml ./testcases/
   artifacts:
     when: always
+    reports:
+      junit: report.xml
+
+# Generate test cases from the MR diff with Claude and run them (advisory).
+# Needs CI variables: ANTHROPIC_API_KEY + datasource secrets. Use a runner that can
+# reach staging. Cases are validated (no foreign hosts / secrets / destructive ops).
+generate-tests:
+  stage: generate
+  image: golang:1.26
+  allow_failure: true
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - go build -o runner ./cmd/runner
+    - ./runner generate -e staging --run -j 4 --junit report.xml
+  artifacts:
+    when: always
+    paths:
+      - testcases/generated/
     reports:
       junit: report.xml

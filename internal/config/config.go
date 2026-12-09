@@ -20,8 +20,11 @@ type File struct {
 }
 
 type Environment struct {
-	Vars        map[string]string      `yaml:"vars"`
-	Datasources map[string]*DataSource `yaml:"datasources"`
+	Vars map[string]string `yaml:"vars"`
+	// GenerateAllowedVars lists env vars that LLM-generated cases may reference
+	// (default: only base_url). Keep secrets out of this list unless needed.
+	GenerateAllowedVars []string               `yaml:"generate_allowed_vars"`
+	Datasources         map[string]*DataSource `yaml:"datasources"`
 
 	Name      string       `yaml:"-"`
 	denyCIDRs []*net.IPNet `yaml:"-"`

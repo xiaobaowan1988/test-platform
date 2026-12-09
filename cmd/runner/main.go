@@ -22,7 +22,7 @@ func main() {
 
 func rootCmd() *cobra.Command {
 	root := &cobra.Command{Use: "runner", Short: "Lightweight automated test platform", SilenceUsage: true, SilenceErrors: false}
-	root.AddCommand(runCmd(), validateCmd(), serverCmd())
+	root.AddCommand(runCmd(), validateCmd(), serverCmd(), generateCmd())
 	return root
 }
 
@@ -43,14 +43,8 @@ func runCmd() *cobra.Command {
 				return err
 			}
 			report.PrintSummary(os.Stdout, reports)
-			for path, w := range map[string]func(string, []*report.CaseReport) error{
-				junit: report.WriteJUnit, jsonOut: report.WriteJSON, htmlOut: report.WriteHTML,
-			} {
-				if path != "" {
-					if err := w(path, reports); err != nil {
-						return fmt.Errorf("write report %s: %w", path, err)
-					}
-				}
+			if err := writeReports(reports, junit, jsonOut, htmlOut); err != nil {
+				return err
 			}
 			if report.Summarize(reports).Failed > 0 {
 				os.Exit(1)
@@ -113,4 +107,17 @@ func serverCmd() *cobra.Command {
 	f.StringVar(&cfg.BaseURL, "base-url", "", "public URL of this server, used for links in alerts")
 	f.IntVar(&cfg.MaxConcurrent, "max-concurrent", 2, "maximum simultaneous runs")
 	return cmd
+}
+
+func writeReports(reports []*report.CaseReport, junit, jsonOut, htmlOut string) error {
+	for path, w := range map[string]func(string, []*report.CaseReport) error{
+		junit: report.WriteJUnit, jsonOut: report.WriteJSON, htmlOut: report.WriteHTML,
+	} {
+		if path != "" {
+			if err := w(path, reports); err != nil {
+				return fmt.Errorf("write report %s: %w", path, err)
+			}
+		}
+	}
+	return nil
 }

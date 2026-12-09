@@ -49,6 +49,29 @@ go build -o runner ./cmd/runner
 
 `.github/workflows/ci.yml`（单测 + DSL 校验）、`regression.yml`（合并前回归，示例）、`.gitlab-ci.yml`。
 
+## 根据 Merge Request 自动生成用例
+
+```bash
+export ANTHROPIC_API_KEY=...            # 仅从环境变量读取
+./runner generate -e staging --gitlab-mr https://gitlab.example.com/g/p/-/merge_requests/12   # 需要 GITLAB_TOKEN
+./runner generate -e staging --github-pr https://github.com/o/r/pull/34                       # 需要 GITHUB_TOKEN
+./runner generate -e staging --git-range origin/main...HEAD --run -j 4   # 本地 diff，生成后立刻执行
+./runner generate -e staging --diff-file change.diff --dry-run           # 只打印不落盘
+```
+
+GitLab MR 流水线 / GitHub `pull_request` 工作流里会自动识别 diff 范围、MR 编号、标题和描述（见 `.gitlab-ci.yml` 的 `generate-tests`、`.github/workflows/generate-tests.yml`）。
+生成结果写到 `testcases/generated/mr-<id>-*.yaml`，带 `generated` 和 `mr-<id>` 标签，文件头标明来源，建议人工评审后再合入。
+
+流程：收集 diff（忽略 lockfile / 二进制 / vendor，超长按预算截断）→ Claude 通过工具调用返回 YAML → **确定性校验** → 不通过则把错误回喂模型修复（最多 3 轮）→ 通过的才落盘。
+
+**安全**：MR 的 diff、标题、描述都是不可信输入，可能诱导模型生成恶意用例，所以不依赖提示词，而是由校验器强制：
+- 只能用环境里已配置的 datasource（且类型匹配）；模型看不到地址、DSN、密码。
+- http/ws 的 URL 只能是 `{{.base_url}}` 前缀，或环境已配置的主机；不能访问任何其他主机。
+- 模板里只能引用用例自己的变量、前面步骤 extract 的变量和 `generate_allowed_vars`（默认只有 `base_url`），读不到密钥；不允许其他模板函数。
+- SQL / Redis / ES 复用与运行时相同的危险操作拦截；有 setup 必须有 teardown；步骤数有上限。
+
+注意：diff 与 MR 描述会发送到 Anthropic API。`ANTHROPIC_BASE_URL` 可指向网关，`--model` / `TP_LLM_MODEL` 选择模型。
+
 ## 集成测试（真实中间件）
 
 `test/integration` 用 `integration` build tag，对真实 MySQL 8 / Redis 7 / Elasticsearch 8 / Kafka 3.8 验证：

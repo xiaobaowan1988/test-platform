@@ -7,6 +7,9 @@ deny_cidrs:
 
 environments:
   staging:
+    # Env vars that LLM-generated cases (`runner generate`) may reference; default: base_url only.
+    # Add a secret here only if generated cases must call APIs that need it (e.g. HMAC signing).
+    # generate_allowed_vars: [base_url]
     vars:
       base_url: http://staging-api.internal:8080
       open_api_key: "${OPEN_API_KEY}"

@@ -1,0 +1,41 @@
+# Generate test cases from a pull request with Claude and run them against staging.
+# Advisory by default (continue-on-error). Needs secrets: ANTHROPIC_API_KEY plus the
+# datasource secrets used in configs/datasources.yaml. Needs network access to staging
+# (self-hosted runner / VPN).
+#
+# SECURITY: the PR diff steers an LLM, and generated cases run with staging access.
+# `runner generate` rejects cases that call other hosts, read secret variables or run
+# destructive statements, and this workflow skips fork PRs. Keep both properties.
+name: generate-tests
+on:
+  pull_request:
+jobs:
+  generate:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest   # switch to a runner that can reach staging
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o runner ./cmd/runner
+      - name: Generate and run
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TRADE_DB_USER: ${{ secrets.TRADE_DB_USER }}
+          TRADE_DB_PASSWORD: ${{ secrets.TRADE_DB_PASSWORD }}
+          REDIS_PASSWORD: ${{ secrets.REDIS_PASSWORD }}
+          ES_USER: ${{ secrets.ES_USER }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+        run: ./runner generate -e staging --run -j 4 --junit generated-report.xml --html generated-report.html
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: generated-tests
+          path: |
+            testcases/generated/
+            generated-report.xml
+            generated-report.html
