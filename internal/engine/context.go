@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"text/template"
 	"time"
 
@@ -25,7 +26,25 @@ var funcs = template.FuncMap{
 		b[8] = b[8]&0x3f | 0x80
 		return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 	},
-	"timestamp": func() int64 { return time.Now().UnixMilli() },
+	"timestamp": uniqueTimestamp,
+}
+
+var lastTS atomic.Int64
+
+// uniqueTimestamp returns unix milliseconds, but never the same value twice in
+// one process, so ids like "SKU_{{timestamp}}" cannot collide between cases
+// running in parallel (-j N) or between vars in the same millisecond.
+func uniqueTimestamp() int64 {
+	for {
+		now := time.Now().UnixMilli()
+		prev := lastTS.Load()
+		if now <= prev {
+			now = prev + 1
+		}
+		if lastTS.CompareAndSwap(prev, now) {
+			return now
+		}
+	}
 }
 
 // NewRuntimeContext seeds the context with environment vars, then renders the

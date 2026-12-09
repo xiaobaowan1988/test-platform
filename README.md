@@ -48,3 +48,17 @@ go build -o runner ./cmd/runner
 ## CI
 
 `.github/workflows/ci.yml`（单测 + DSL 校验）、`regression.yml`（合并前回归，示例）、`.gitlab-ci.yml`。
+
+## 集成测试（真实中间件）
+
+`test/integration` 用 `integration` build tag，对真实 MySQL 8 / Redis 7 / Elasticsearch 8 / Kafka 3.8 验证：
+各执行器行为、安全拦截器“被拦截后数据确实还在”、以及完整 YAML 生命周期（含异步轮询与失败路径下 teardown 清理干净）。
+
+```bash
+scripts/it-up.sh                                   # docker 起四个服务并等待就绪
+go test -race -tags integration -count=1 ./test/integration/
+scripts/it-up.sh down
+```
+
+Docker Hub 限流时：`TP_IT_REGISTRY=mirror.gcr.io/library/ TP_IT_KAFKA_IMAGE=mirror.gcr.io/apache/kafka:3.8.0 scripts/it-up.sh`。
+连接地址可用 `TP_IT_MYSQL_DSN` / `TP_IT_REDIS_ADDR` / `TP_IT_REDIS_PASSWORD` / `TP_IT_ES_ADDR` / `TP_IT_KAFKA_ADDR` 覆盖。

@@ -245,3 +245,23 @@ func writeFile(t *testing.T, path, content string) {
 		t.Fatal(err)
 	}
 }
+
+func TestTimestampUniqueUnderConcurrency(t *testing.T) {
+	const n, workers = 2000, 8
+	out := make(chan int64, n*workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			for i := 0; i < n; i++ {
+				out <- uniqueTimestamp()
+			}
+		}()
+	}
+	seen := map[int64]bool{}
+	for i := 0; i < n*workers; i++ {
+		v := <-out
+		if seen[v] {
+			t.Fatalf("duplicate timestamp %d", v)
+		}
+		seen[v] = true
+	}
+}
