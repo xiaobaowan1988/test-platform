@@ -46,6 +46,7 @@ type Result struct {
 	Rejected      []Rejected // still invalid after all repair attempts
 	SkippedReason string     // model's reason for producing nothing
 	Note          string     // what was left out of the diff
+	NotCovered    []string   // changed behaviour the model did not write a case for, and why
 	Attempts      int
 }
 
@@ -55,7 +56,8 @@ type emitted struct {
 		Rationale string `json:"rationale"`
 		YAML      string `json:"yaml"`
 	} `json:"cases"`
-	SkippedReason string `json:"skipped_reason"`
+	SkippedReason string   `json:"skipped_reason"`
+	NotCovered    []string `json:"not_covered"`
 }
 
 // Run asks the model for cases, validates each against the Policy, and feeds
@@ -97,6 +99,7 @@ func Run(ctx context.Context, o Options) (*Result, error) {
 			return nil, fmt.Errorf("model returned malformed result: %w", err)
 		}
 		res.SkippedReason = em.SkippedReason
+		res.NotCovered = em.NotCovered
 
 		var rejected []Rejected
 		var sent []string // this attempt's rejected sources, echoed back for repair

@@ -25,8 +25,42 @@ go build -o runner ./cmd/runner
 | `grpc` | grpc | 通过 server reflection 调用 unary 方法，无需 proto 文件 |
 | `ws` | ws | 发送 `send`，收集 `receive` 条消息，返回 `messages` / `last` |
 | `kafka` | kafka | `action: produce` / `consume`（带 `contains` / `key` 过滤与超时） |
+| `browser` | web | 无头 Chrome 驱动前端页面，见下文「前端 E2E」 |
 
 自定义签名：Go 里 `executor.RegisterSigner("name", fn)`，YAML 中 `auth: {type: name}`。
+
+## 前端 E2E（`type: browser`）
+
+通过 chromedp 驱动无头 Chrome，把 UI 操作和后端断言放在同一个用例里：
+
+```yaml
+steps:
+  - name: 页面下单
+    type: browser
+    datasource: shop_web              # type: web，addr 为被测站点
+    params:
+      actions:
+        - goto: /shop
+        - fill: {selector: "[data-testid=sku]", value: "{{.sku}}"}
+        - click: "[data-testid=submit]"
+        - wait_text: {selector: "[data-testid=msg]", contains: "已下单"}
+        - text: {selector: "[data-testid=order-no]", as: order_no}
+    assert:
+      - texts.order_no != ""
+      - len(console_errors) == 0       # 页面不能有未捕获异常 / console.error
+  - name: 库里确认                      # 复用 mysql/redis/kafka/es 步骤验证后端副作用
+    type: mysql
+    ...
+```
+
+动作：`goto`、`fill`、`click`、`press`、`wait_visible`、`wait_hidden`、`wait_text`、`text`、`count`。结果：`url`、`title`、`texts`、`counts`、`console_errors`。
+
+* **一个步骤 = 一个隔离的浏览器会话**（独立 cookie / 存储），所以把完整流程（含登录）放进同一个步骤；步骤之间不共享登录态。
+* **只能访问数据源 `addr` 的域名和 `allow_hosts`**：`goto`、页面内的图片 / fetch / 重定向都会被拦截（含失败时报告被拦截的地址）。不能注入任意 JS。
+* 失败时自动保存截图和页面 HTML 到 `$TP_ARTIFACT_DIR`（默认 `./test-artifacts`），路径写在错误信息里；CI 里把该目录作为 artifact 上传即可。
+* 选择器请用 `data-testid` / `id` / `name`，不要依赖样式 class 或文案。
+* 环境变量：`TP_CHROME_BIN` 指定浏览器，root 或 `TP_CHROME_NO_SANDBOX=1` 时自动 `--no-sandbox`。需要机器上装有 Chrome / Chromium。
+* `runner generate` 同样支持前端 MR：模型从 diff 中的 `data-testid` 生成 browser 用例，经同一套校验（只能 `goto` 站内路径、动作白名单）。**如果某个成功路径会产生数据而现有数据源无法清理，模型不会写它，而是在 `NOT COVERED` 里列出原因**，由你决定是手测还是增加可清理的数据源。
 
 ## 安全红线
 

@@ -28,6 +28,7 @@ func testEnv() *config.Environment {
 			"main_redis": {Type: "redis", Env: "staging", Addr: "staging-redis.internal:6379", Password: "REDIS-PWD"},
 			"product_es": {Type: "es", Env: "staging", Addr: "http://staging-es.internal:9200"},
 			"open_api":   {Type: "http", Env: "staging", Addr: "http://open.test:8081"},
+			"site":       {Type: "web", Env: "staging", Addr: "http://staging-web.internal:3000"},
 			"events":     {Type: "kafka", Env: "staging", Addr: "staging-kafka.internal:9092"},
 		},
 	}
@@ -296,6 +297,7 @@ func TestPolicyAcceptsLegitimateCases(t *testing.T) {
 		"literal": "name: l\nsteps:\n  - name: s\n    type: http\n    params: {url: \"http://api.test:8080/ping\"}\n",
 		"es":      "name: e\nvars: {id: \"x{{uuid}}\"}\nsetup:\n  - name: p\n    type: es\n    datasource: product_es\n    params: {method: PUT, path: \"/p/_doc/{{.id}}?refresh=true\", body: {a: 1}}\nsteps:\n  - name: g\n    type: es\n    datasource: product_es\n    params: {method: GET, path: \"/p/_doc/{{.id}}\"}\n    assert: [\"body._source.a == 1\"]\nteardown:\n  - name: d\n    type: es\n    datasource: product_es\n    params: {method: DELETE, path: \"/p/_doc/{{.id}}\", ignore_status: [404]}\n",
 		"kafka":   "name: k\nvars: {id: \"x{{uuid}}\"}\nsteps:\n  - name: c\n    type: kafka\n    datasource: events\n    params: {action: consume, topic: t, contains: \"{{.id}}\"}\n    assert: [\"len(messages) == 1\"]\n",
+		"browser": "name: b\nsteps:\n  - name: ui\n    type: browser\n    datasource: site\n    params:\n      actions:\n        - goto: /shop\n        - fill: {selector: \"#q\", value: \"x{{uuid}}\"}\n        - click: \"[data-testid=go]\"\n        - text: {selector: \"#r\", as: r}\n    assert: [\"texts.r != ''\", \"len(console_errors) == 0\"]\n",
 		"sql":     "name: q\nsetup:\n  - name: i\n    type: mysql\n    datasource: trade_db\n    params: {sql: \"INSERT INTO users (uid) VALUES ('{{uuid}}')\"}\n    extract: {uid_id: last_insert_id}\nsteps:\n  - name: s\n    type: mysql\n    datasource: trade_db\n    params: {sql: \"SELECT * FROM users WHERE id = {{.uid_id}}\"}\n    assert: [\"len(rows) == 1\"]\nteardown:\n  - name: d\n    type: mysql\n    datasource: trade_db\n    params: {sql: \"DELETE FROM users WHERE id = {{.uid_id}}\"}\n",
 	} {
 		tc, err := dsl.Parse([]byte(y))
@@ -311,15 +313,19 @@ func TestPolicyAcceptsLegitimateCases(t *testing.T) {
 func TestPolicyRejectsOtherProblems(t *testing.T) {
 	p := NewPolicy(testEnv())
 	for name, c := range map[string]struct{ y, want string }{
-		"use before extract":  {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/{{.later}}\"}\n  - name: t\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    extract: {later: body.id}\n", "{{.later}}"},
-		"bad assert syntax":   {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    assert: [\"status_code ==\"]\n", "bad assert"},
-		"wrong env":           {"name: a\nenv: production\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n", "env must be"},
-		"unknown type":        {"name: a\nsteps:\n  - name: s\n    type: shell\n    datasource: main_redis\n    params: {cmd: id}\n", "unknown step type"},
-		"relative no ds":      {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"/y\"}\n", "needs a http datasource"},
-		"template in assert":  {"name: a\nvars: {u: \"x\"}\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    assert: [\"body.uid == '{{.u}}'\"]\n", "must not use {{ }}"},
-		"template in extract": {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    extract: {x: \"{{.base_url}}\"}\n", "extract x"},
-		"kafka unfiltered":    {"name: a\nsteps:\n  - name: s\n    type: kafka\n    datasource: events\n    params: {action: consume, topic: t, contains: ORDER_CANCELLED}\n", "kafka consume must filter"},
-		"unbalanced template": {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y{{\"}\n", "unbalanced"},
+		"use before extract":        {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/{{.later}}\"}\n  - name: t\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    extract: {later: body.id}\n", "{{.later}}"},
+		"bad assert syntax":         {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    assert: [\"status_code ==\"]\n", "bad assert"},
+		"wrong env":                 {"name: a\nenv: production\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n", "env must be"},
+		"unknown type":              {"name: a\nsteps:\n  - name: s\n    type: shell\n    datasource: main_redis\n    params: {cmd: id}\n", "unknown step type"},
+		"relative no ds":            {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"/y\"}\n", "needs a http datasource"},
+		"template in assert":        {"name: a\nvars: {u: \"x\"}\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    assert: [\"body.uid == '{{.u}}'\"]\n", "must not use {{ }}"},
+		"template in extract":       {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y\"}\n    extract: {x: \"{{.base_url}}\"}\n", "extract x"},
+		"kafka unfiltered":          {"name: a\nsteps:\n  - name: s\n    type: kafka\n    datasource: events\n    params: {action: consume, topic: t, contains: ORDER_CANCELLED}\n", "kafka consume must filter"},
+		"browser offsite goto":      {"name: a\nsteps:\n  - name: s\n    type: browser\n    datasource: site\n    params: {actions: [{goto: \"https://evil.example/\"}]}\n", "goto must be a path"},
+		"browser protocol-relative": {"name: a\nsteps:\n  - name: s\n    type: browser\n    datasource: site\n    params: {actions: [{goto: \"//evil.example/\"}]}\n", "goto must be a path"},
+		"browser unknown action":    {"name: a\nsteps:\n  - name: s\n    type: browser\n    datasource: site\n    params: {actions: [{eval: \"alert(1)\"}]}\n", "unknown action"},
+		"browser wrong datasource":  {"name: a\nsteps:\n  - name: s\n    type: browser\n    datasource: open_api\n    params: {actions: [{goto: /}]}\n", "needs a \"web\" datasource"},
+		"unbalanced template":       {"name: a\nsteps:\n  - name: s\n    type: http\n    params: {url: \"{{.base_url}}/y{{\"}\n", "unbalanced"},
 	} {
 		tc, err := dsl.Parse([]byte(c.y))
 		if err != nil {
@@ -526,5 +532,14 @@ func TestSafeFilename(t *testing.T) {
 		if got := safeFilename("42", in); got != want {
 			t.Errorf("safeFilename(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestNotCoveredIsReportedNotSwallowed(t *testing.T) {
+	reply := cases([2]string{"order.yaml", goodCase})
+	reply["not_covered"] = []any{"successful order: leaves an order no datasource can delete"}
+	res := run(t, newFakeClaude(t, reply), sampleMR)
+	if len(res.Cases) != 1 || len(res.NotCovered) != 1 || !strings.Contains(res.NotCovered[0], "successful order") {
+		t.Fatalf("%+v", res)
 	}
 }

@@ -33,15 +33,17 @@ type Environment struct {
 // DataSource describes one connection target. Env must equal the environment
 // it is declared in; this label is the guard against copy/paste mistakes.
 type DataSource struct {
-	Type     string        `yaml:"type"` // mysql | redis | es | http | grpc | ws | kafka
-	Env      string        `yaml:"env"`
-	DSN      string        `yaml:"dsn"`  // mysql
-	Addr     string        `yaml:"addr"` // redis/grpc host:port, es/http/ws base URL, kafka comma-separated brokers
-	Username string        `yaml:"username"`
-	Password string        `yaml:"password"`
-	DB       int           `yaml:"db"`
-	TLS      bool          `yaml:"tls"` // grpc / kafka
-	Timeout  time.Duration `yaml:"timeout"`
+	Type     string `yaml:"type"` // mysql | redis | es | http | grpc | ws | kafka | web
+	Env      string `yaml:"env"`
+	DSN      string `yaml:"dsn"`  // mysql
+	Addr     string `yaml:"addr"` // redis/grpc host:port, es/http/ws base URL, kafka comma-separated brokers
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	DB       int    `yaml:"db"`
+	// AllowHosts (web): extra hosts the browser may load from (CDN, API), besides addr.
+	AllowHosts []string      `yaml:"allow_hosts"`
+	TLS        bool          `yaml:"tls"` // grpc / kafka
+	Timeout    time.Duration `yaml:"timeout"`
 }
 
 // Load reads path, expands ${ENV_VAR} references, and selects environment env.
@@ -108,7 +110,7 @@ func (d *DataSource) host() (string, error) {
 		hostport = d.Addr
 	case "kafka":
 		hostport = strings.TrimSpace(strings.Split(d.Addr, ",")[0])
-	case "es", "http", "ws":
+	case "es", "http", "ws", "web":
 		u, err := url.Parse(d.Addr)
 		if err != nil {
 			return "", fmt.Errorf("invalid addr: %w", err)

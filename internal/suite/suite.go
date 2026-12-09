@@ -94,6 +94,7 @@ func NewRegistry(env *config.Environment) *executor.Registry {
 	reg.Register(executor.NewGRPC(env))
 	reg.Register(executor.NewWebSocket(env))
 	reg.Register(executor.NewKafka(env))
+	reg.Register(executor.NewBrowser(env))
 	return reg
 }
 

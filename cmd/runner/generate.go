@@ -116,6 +116,12 @@ func runGenerate(parent context.Context, f *genFlags) error {
 			fmt.Fprintf(os.Stderr, "  - %s\n", e)
 		}
 	}
+	if len(res.NotCovered) > 0 {
+		fmt.Fprintln(os.Stderr, "NOT COVERED (decide whether to test these by hand or add a datasource that allows cleanup):")
+		for _, n := range res.NotCovered {
+			fmt.Fprintf(os.Stderr, "  - %s\n", n)
+		}
+	}
 	if len(res.Cases) == 0 {
 		if res.SkippedReason != "" {
 			fmt.Printf("no test cases generated: %s\n", res.SkippedReason)

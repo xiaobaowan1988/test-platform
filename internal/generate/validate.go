@@ -26,7 +26,7 @@ type Policy struct {
 
 func NewPolicy(env *config.Environment) *Policy {
 	return &Policy{Env: env, MaxSteps: 20, stepTypes: map[string]bool{
-		"mysql": true, "redis": true, "es": true, "http": true, "grpc": true, "ws": true, "kafka": true}}
+		"mysql": true, "redis": true, "es": true, "http": true, "grpc": true, "ws": true, "kafka": true, "browser": true}}
 }
 
 // AllowedVars are the env-level variables a generated case may reference.
@@ -91,8 +91,8 @@ func (p *Policy) Check(tc *dsl.TestCase) []string {
 				ds, ok := p.Env.Datasources[s.Datasource]
 				if !ok {
 					add("%s: datasource %q does not exist (available: %s)", where, s.Datasource, strings.Join(p.DatasourceNames(), ", "))
-				} else if ds.Type != s.Type {
-					add("%s: datasource %q is type %q but step type is %q", where, s.Datasource, ds.Type, s.Type)
+				} else if want := datasourceTypeFor(s.Type); ds.Type != want {
+					add("%s: datasource %q is type %q but a %q step needs a %q datasource", where, s.Datasource, ds.Type, s.Type, want)
 				}
 			}
 			p.checkParams(where, s, defined, &errs)
@@ -206,11 +206,55 @@ func (p *Policy) checkParams(where string, s dsl.Step, defined map[string]bool, 
 		}
 	case "http", "ws":
 		p.checkURL(where, s, str("url"), errs)
+	case "browser":
+		p.checkBrowser(where, s, errs)
 	case "kafka":
 		// A topic is shared: consuming "the next ORDER_X message" returns some other
 		// run's event. The consume must be narrowed by a value unique to this run.
 		if str("action") == "consume" && !strings.Contains(str("contains")+str("key"), "{{.") {
 			add("kafka consume must filter by a per-run value, e.g. contains: '{{.order_id}}' (or key), otherwise it returns other runs' messages")
+		}
+	}
+}
+
+// datasourceTypeFor maps a step type to the datasource type it runs against.
+func datasourceTypeFor(stepType string) string {
+	if stepType == "browser" {
+		return "web"
+	}
+	return stepType
+}
+
+var browserActions = map[string]bool{"goto": true, "click": true, "fill": true, "press": true,
+	"wait_visible": true, "wait_hidden": true, "wait_text": true, "text": true, "count": true}
+
+// checkBrowser: a generated UI flow is a short list of known actions; navigation stays on the
+// datasource's own site (paths only), the executor additionally blocks every other host.
+func (p *Policy) checkBrowser(where string, s dsl.Step, errs *[]string) {
+	add := func(format string, a ...any) { *errs = append(*errs, where+": "+fmt.Sprintf(format, a...)) }
+	list, _ := s.Params["actions"].([]any)
+	if len(list) == 0 {
+		add("params.actions is required")
+		return
+	}
+	if len(list) > 40 {
+		add("at most 40 actions per browser step")
+	}
+	for i, it := range list {
+		m, ok := it.(map[string]any)
+		if !ok || len(m) != 1 {
+			add("action %d must be a map with exactly one key", i+1)
+			continue
+		}
+		for k, v := range m {
+			if !browserActions[k] {
+				add("action %d: unknown action %q (allowed: goto click fill press wait_visible wait_hidden wait_text text count)", i+1, k)
+			}
+			if k == "goto" {
+				if u, _ := v.(string); !strings.HasPrefix(u, "/") || strings.HasPrefix(u, "//") {
+					add("action %d: goto must be a path on the datasource, starting with a single /", i+1)
+				}
+			}
 		}
 	}
 }

@@ -47,3 +47,8 @@ environments:
         addr: http://staging-es.internal:9200
         username: "${ES_USER}"
         password: "${ES_PASSWORD}"
+      shop_web:                       # 前端站点，browser 步骤使用
+        type: web
+        env: staging
+        addr: https://staging-shop.internal
+        allow_hosts: [cdn.staging.internal]   # 页面允许加载资源的其它域名；其余域名一律拦截
