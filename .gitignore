@@ -1,3 +1,6 @@
 /runner
 /bin/
 *.xml
+*.db
+*.db-wal
+*.db-shm

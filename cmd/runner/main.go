@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/spf13/cobra"
 
 	"test-platform/internal/report"
+	"test-platform/internal/server"
 	"test-platform/internal/suite"
 )
 
@@ -20,7 +22,7 @@ func main() {
 
 func rootCmd() *cobra.Command {
 	root := &cobra.Command{Use: "runner", Short: "Lightweight automated test platform", SilenceUsage: true, SilenceErrors: false}
-	root.AddCommand(runCmd(), validateCmd())
+	root.AddCommand(runCmd(), validateCmd(), serverCmd())
 	return root
 }
 
@@ -81,4 +83,34 @@ func validateCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+func serverCmd() *cobra.Command {
+	var cfg server.Config
+	var token string
+	cmd := &cobra.Command{
+		Use:   "server",
+		Short: "Run the control plane: HTTP API, scheduler, run history, alerts and Web UI",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg.Token = server.TokenFromEnv(token)
+			srv, err := server.New(cfg)
+			if err != nil {
+				return err
+			}
+			defer srv.Close()
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			fmt.Printf("listening on %s (cases root: %s)\n", cfg.Addr, cfg.CasesRoot)
+			return srv.Serve(ctx)
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&cfg.Addr, "addr", "127.0.0.1:8080", "listen address (non-loopback requires a token)")
+	f.StringVar(&token, "token", "", "API bearer token (or env TP_TOKEN)")
+	f.StringVar(&cfg.DBPath, "db", "test-platform.db", "SQLite database file")
+	f.StringVar(&cfg.CasesRoot, "cases", "testcases", "root directory of test cases; runs cannot leave it")
+	f.StringVarP(&cfg.ConfigPath, "config", "c", "configs/datasources.yaml", "datasource config file")
+	f.StringVar(&cfg.BaseURL, "base-url", "", "public URL of this server, used for links in alerts")
+	f.IntVar(&cfg.MaxConcurrent, "max-concurrent", 2, "maximum simultaneous runs")
+	return cmd
 }
