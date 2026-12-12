@@ -22,7 +22,7 @@ func main() {
 
 func rootCmd() *cobra.Command {
 	root := &cobra.Command{Use: "runner", Short: "Lightweight automated test platform", SilenceUsage: true, SilenceErrors: false}
-	root.AddCommand(runCmd(), validateCmd(), serverCmd(), generateCmd())
+	root.AddCommand(runCmd(), validateCmd(), serverCmd(), generateCmd(), selftestCmd())
 	return root
 }
 

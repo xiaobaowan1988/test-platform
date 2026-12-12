@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"sort"
 )
 
 // Result is the uniform output consumed by extract and assert.
@@ -35,6 +36,16 @@ func (r *Registry) Register(e Executor) {
 func (r *Registry) Get(typ string) (Executor, bool) {
 	e, ok := r.executors[typ]
 	return e, ok
+}
+
+// Types lists the registered step types, sorted.
+func (r *Registry) Types() []string {
+	var out []string
+	for k := range r.executors {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Close releases resources of executors that hold connections.

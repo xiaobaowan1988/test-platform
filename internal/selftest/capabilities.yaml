@@ -1,0 +1,114 @@
+# What this platform can and cannot test. Every "covered" row must name evidence: a real automated
+# test (path::TestName) that exercises it. internal/selftest/capabilities_test.go fails if evidence
+# does not exist, or if a registered step type is missing here. Be honest: gaps are listed, not hidden.
+#
+# status: covered | partial | not_supported
+- need: HTTP / REST 接口功能与契约断言
+  status: covered
+  steps: [http]
+  evidence: [internal/selftest/selftest_test.go::TestPlatformReachesCorrectVerdicts, internal/engine/engine_test.go::TestEndToEndHTTPAndES]
+  note: bearer / basic / api_key / hmac_sha256 签名；multipart 上传未覆盖
+
+- need: MySQL 数据落库校验与清理
+  status: covered
+  steps: [mysql]
+  evidence: [test/integration/integration_test.go::TestMySQL, internal/guard/guard_test.go::TestAnalyzeSQL]
+  note: 真实 MySQL 8；危险 SQL 在连接前被拒绝
+
+- need: Redis 缓存 / 计数器校验
+  status: covered
+  steps: [redis]
+  evidence: [test/integration/integration_test.go::TestRedis, internal/guard/guard_test.go::TestCheckRedis]
+
+- need: Elasticsearch 索引与检索校验
+  status: covered
+  steps: [es]
+  evidence: [test/integration/integration_test.go::TestElasticsearch, internal/guard/guard_test.go::TestCheckES]
+
+- need: Kafka 消息生产与消费校验
+  status: covered
+  steps: [kafka]
+  evidence: [test/integration/integration_test.go::TestKafka, internal/executor/executor_test.go::TestKafkaMessageBuildingAndValidation]
+  note: 多 broker / SASL 未验证
+
+- need: gRPC 接口（reflection）
+  status: covered
+  steps: [grpc]
+  evidence: [internal/executor/executor_test.go::TestGRPCViaReflection]
+  note: 仅 unary；流式调用不支持
+
+- need: WebSocket 消息交互
+  status: covered
+  steps: [ws]
+  evidence: [internal/executor/executor_test.go::TestWebSocket]
+
+- need: 前端页面 E2E（真实浏览器）
+  status: covered
+  steps: [browser]
+  evidence: [internal/executor/browser_test.go::TestBrowserFlow, internal/executor/browser_test.go::TestBrowserBlocksRequestsTheSitePlaysOutsideTheAllowlist, internal/executor/browser_test.go::TestBrowserStepsAreIsolatedAndParallelSafe]
+  note: 仅 Chromium；每步一个隔离会话；不能上传文件、不能处理验证码 / SSO
+
+- need: 跨系统端到端业务流（API + 库 + 缓存 + 消息 + 索引）
+  status: covered
+  steps: [http, mysql, redis, kafka, es]
+  evidence: [test/integration/integration_test.go::TestEndToEnd]
+
+- need: 异步 / 最终一致（轮询重试）
+  status: covered
+  steps: [http, mysql, es, kafka]
+  evidence: [internal/engine/engine_test.go::TestRetryUntilAssertPasses, internal/selftest/selftest_test.go::TestPlatformReachesCorrectVerdicts]
+
+- need: 测试数据清理（失败 / 超时 / setup 半途失败）
+  status: covered
+  evidence: [internal/engine/engine_test.go::TestTeardownRunsOnSetupFailure, internal/engine/engine_test.go::TestTeardownRunsOnAssertFailureAndSurvivesTimeout]
+
+- need: 并行执行与用例隔离
+  status: covered
+  evidence: [internal/suite/suite_test.go::TestTagsAndParallelism, internal/engine/engine_test.go::TestTimestampUniqueUnderConcurrency]
+
+- need: 防止误伤（破坏性命令、生产数据源、内网地址、越权路径）
+  status: covered
+  evidence: [internal/engine/engine_test.go::TestDatasourceSafety, internal/guard/guard_test.go::TestAnalyzeSQL, internal/server/server_test.go::TestValidationAndPathEscape]
+
+- need: 报告（终端 / JUnit / JSON / HTML）
+  status: covered
+  evidence: [internal/report/report_test.go::TestJUnitIsWellFormedAndCountsAreRight, internal/report/report_test.go::TestHTMLEscapesUntrustedText]
+
+- need: 控制台、定时任务、失败告警
+  status: covered
+  evidence: [internal/server/server_test.go::TestRunLifecycleHistoryAndAlerts, internal/server/server_test.go::TestSchedules, internal/server/server_test.go::TestAuth]
+
+- need: 根据 Merge Request 自动生成用例
+  status: covered
+  evidence: [internal/generate/generate_test.go::TestPromptInjectionIsBlockedByValidator, internal/generate/generate_test.go::TestGeneratedCaseRunsForReal, test/eval/eval.py]
+  note: 生成质量用变异测试评估（test/eval）；只在两个自建示例应用上验证过
+
+- need: 浏览器跨步骤保持登录态
+  status: partial
+  steps: [browser]
+  evidence: [internal/executor/browser_test.go::TestBrowserStepsAreIsolatedAndParallelSafe]
+  note: 有意隔离；完整流程（含登录）须放在同一个 browser 步骤内
+
+- need: 性能 / 压力 / 容量测试
+  status: not_supported
+  note: 并发度只用于并行跑用例，不是压测；请用 k6 / JMeter 等专用工具
+
+- need: 安全扫描（注入、鉴权绕过、依赖漏洞）
+  status: not_supported
+
+- need: 视觉回归（截图对比）
+  status: not_supported
+  note: 仅在失败时保存截图
+
+- need: 原生 App / 小程序 UI 自动化
+  status: not_supported
+
+- need: 短信 / 邮件 / 验证码 / 第三方 SSO
+  status: not_supported
+
+- need: 流式 gRPC、长连接推送的复杂时序
+  status: not_supported
+
+- need: 消费者幂等 / 并发竞态
+  status: partial
+  note: 可用 -j 和并发用例构造，但没有专门的竞态断言支持，也未验证

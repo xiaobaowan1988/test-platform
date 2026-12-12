@@ -12,6 +12,9 @@ jobs:
           go-version-file: go.mod
       - run: go vet ./...
       - run: go test -race ./...
+      # the platform must reach the right verdicts, and the check itself must be able to fail
+      - run: go run ./cmd/runner selftest
+      - run: scripts/selftest-mutation.sh
       - run: go run ./cmd/runner validate testcases/
   integration:
     # Real MySQL / Redis / Elasticsearch / Kafka in Docker (see scripts/it-up.sh)

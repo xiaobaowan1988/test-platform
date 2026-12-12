@@ -62,6 +62,19 @@ steps:
 * 环境变量：`TP_CHROME_BIN` 指定浏览器，root 或 `TP_CHROME_NO_SANDBOX=1` 时自动 `--no-sandbox`。需要机器上装有 Chrome / Chromium。
 * `runner generate` 同样支持前端 MR：模型从 diff 中的 `data-testid` 生成 browser 用例，经同一套校验（只能 `goto` 站内路径、动作白名单）。**如果某个成功路径会产生数据而现有数据源无法清理，模型不会写它，而是在 `NOT COVERED` 里列出原因**，由你决定是手测还是增加可清理的数据源。
 
+## 如何验证平台本身（以及它做不到什么）
+
+"能完成所有测试"无法被证明，能证明的是三件具体的事：
+
+| 问题 | 怎么验证 | 命令 |
+| --- | --- | --- |
+| 判定可信吗：有没有假通过 / 假失败？ | 25 个"正确结论已知"的用例跑在内置目标服务上：断言、重试、teardown 保证、变量隔离、超时、安全拦截 | `runner selftest` |
+| 这个自检本身会不会永远是绿的？ | 向平台源码逐个注入 12 个 bug（断言失效、teardown 跳过、重试吞错、守卫失效等），自检必须报错 | `scripts/selftest-mutation.sh` |
+| 能测什么、不能测什么？ | 能力矩阵：每行"需求 → 步骤类型 → 状态 → 证据测试"，测试会校验证据真实存在、且每个执行器都在矩阵里 | `runner selftest --capabilities` |
+
+矩阵里明确列出了**不支持**的部分（压测、安全扫描、视觉回归、原生 App、验证码 / SSO 等），见 `internal/selftest/capabilities.yaml`。
+生成用例的有效性另用变异测试评估（`test/eval`）。要在你们自己的系统上证明有效，需要用你们的历史缺陷做回归：看自动化用例能否在修复前失败。
+
 ## 安全红线
 
 - SQL（AST 解析，解析失败即拒绝）：禁止 DROP / TRUNCATE、无 WHERE 或恒真 WHERE 的 DELETE / UPDATE。
